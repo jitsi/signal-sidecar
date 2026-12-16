@@ -8,6 +8,7 @@ import * as net from 'net';
 import { spawn } from 'child_process';
 import SidecarConsul from './consul';
 import { writeFileSync } from 'fs';
+import { participantWeight } from './weight';
 
 logger.info('signal-sidecar startup', { config });
 
@@ -81,11 +82,7 @@ export function calculateWeight(nodeStatus: string, currentParticipants: number)
     }
 
     // scales node weight based on current participants vs. maximum by increments of 5%, minimum of 1%
-    const weight = Math.max(
-        1,
-        Math.round((100 - Math.floor(currentParticipants / config.ParticipantMax) * 100) / 5) * 5,
-    );
-    return `${weight}%`;
+    return `${participantWeight(currentParticipants, config.ParticipantMax)}%`;
 }
 
 // init flap mitigation timestamps to something meaningless
