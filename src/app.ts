@@ -64,7 +64,7 @@ const initHealthReport = healthCollector.initHealthReport();
 let healthReport = initHealthReport;
 
 let pollHealthy = true; // suppress state change log on restart
-let wasHealthdampedUnhealthy = false;
+let wasHealthdamped = false;
 
 export function calculateWeight(nodeStatus: string, currentParticipants: number): string {
     if (nodeStatus === 'drain' || nodeStatus === 'maint') {
@@ -99,10 +99,10 @@ let firstTimeWentDrained = 0;
 // dampening here, where the report handed to REST and the TCP agent is built.
 function healthReportRightNow() {
     const report = buildHealthReportRightNow();
-    if (wasHealthdampedUnhealthy && report.healthy && !report.healthdamped) {
+    if (wasHealthdamped && report.healthy && !report.healthdamped) {
         logger.info('health dampening period ended: reporting healthy again');
     }
-    wasHealthdampedUnhealthy = !!report.healthdamped && !report.healthy;
+    wasHealthdamped = !!report.healthdamped;
     return report;
 }
 
