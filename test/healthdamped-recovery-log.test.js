@@ -1,12 +1,13 @@
 'use strict';
 
-// Focused regression test for issue #30: the log must say when the health
-// dampening period ends and the sidecar starts reporting healthy again.
-// This repository has no test runner, so this uses only node builtins and
-// exercises the built app against fake jicofo/prosody services as described
-// in AGENTS.md. Run `npm run build` first, or use `npm run test:healthdamped`.
+// Regression tests for issue #30: the log must say when the health dampening
+// period ends and the sidecar reports healthy again. Uses only node builtins
+// and exercises the built app against a fake jicofo/prosody service, as
+// described in AGENTS.md. Run `npm run build` first, or use
+// `npm run test:healthdamped`.
 
 const assert = require('assert');
+const { test } = require('node:test');
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -17,7 +18,7 @@ const APP = path.join(__dirname, '..', 'dist', 'app.js');
 const RECOVERY_MESSAGE = 'health dampening period ended: reporting healthy again';
 const POLLING_INTERVAL = 1;
 const DAMPENING_INTERVAL = 3;
-const WAIT_TIMEOUT_MS = 15000;
+const WAIT_TIMEOUT_MS = 20000;
 
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,11 +62,11 @@ async function waitFor(predicate, label) {
     throw new Error(`timed out waiting for ${label}`);
 }
 
-async function main() {
-    let servicesHealthy = true;
+async function startApp(dampeningReportsDrain) {
+    let jicofoHealthy = true;
     const fakeSignalNode = http.createServer((req, res) => {
-        if (!servicesHealthy) {
-            res.writeHead(500);
+        if (req.url === '/about/health' && !jicofoHealthy) {
+            res.writeHead(503);
             res.end('unhealthy');
             return;
         }
@@ -87,8 +88,9 @@ async function main() {
     const tcpPort = await freePort();
 
     const child = spawn(process.execPath, [APP], {
+        cwd: tempDir,
         env: {
-            ...process.env,
+            PATH: process.env.PATH || '',
             JICOFO_ORIG: origin,
             PROSODY_ORIG: origin,
             STATUS_PATH: statusPath,
@@ -97,7 +99,10 @@ async function main() {
             POLLING_INTERVAL: String(POLLING_INTERVAL),
             HEALTH_DAMPENING_INTERVAL: String(DAMPENING_INTERVAL),
             DRAIN_GRACE_INTERVAL: String(DAMPENING_INTERVAL + 1),
-            DAMPENING_REPORTS_DRAIN: 'true',
+            DAMPENING_REPORTS_DRAIN: String(dampeningReportsDrain),
+            CONSUL_STATUS: 'false',
+            CONSUL_REPORTS: 'false',
+            CENSUS_POLL: 'false',
             METRICS: 'false',
             LOG_LEVEL: 'info',
         },
@@ -121,54 +126,117 @@ async function main() {
             });
     const healthUrl = `http://127.0.0.1:${httpPort}/signal/health`;
     const reportUrl = `http://127.0.0.1:${httpPort}/signal/report`;
+    const getReport = async () => JSON.parse((await httpGet(reportUrl)).body);
 
+    return {
+        messages,
+        getReport,
+        healthStatus() {
+            return httpGet(healthUrl).then((res) => res.status);
+        },
+        setJicofoHealthy(healthy) {
+            jicofoHealthy = healthy;
+        },
+        setStatusFile(contents) {
+            fs.writeFileSync(statusPath, contents);
+        },
+        waitForHealthy(expectedStatus) {
+            return waitFor(
+                async () => (await httpGet(healthUrl)).status === expectedStatus,
+                `health status ${expectedStatus}`,
+            );
+        },
+        waitForStarted() {
+            return waitFor(
+                () =>
+                    messages().some((message) =>
+                        message.startsWith(`signal-sidecar http listener started on: ${httpPort}`),
+                    ),
+                'app http listener',
+            );
+        },
+        async stop() {
+            child.kill('SIGTERM');
+            fakeSignalNode.close();
+            fs.rmSync(tempDir, { recursive: true, force: true });
+        },
+    };
+}
+
+test('logs recovery after a hard down leaves dampening', async () => {
+    const app = await startApp(true);
     try {
-        await waitFor(
-            () => messages().some((message) => message.startsWith(`signal-sidecar http listener started on: ${httpPort}`)),
-            'app http listener',
-        );
+        await app.waitForStarted();
 
         // A healthy poll must happen first so the unhealthy transition is real.
-        await waitFor(async () => (await httpGet(healthUrl)).status === 200, 'initial healthy report');
+        await app.waitForHealthy(200);
 
         // A forced unhealthy status file is a hard down, so it bypasses drain grace.
-        fs.writeFileSync(statusPath, 'unhealthy');
+        app.setStatusFile('unhealthy');
         await waitFor(
-            () => messages().includes('signal node state changed from healthy to unhealthy'),
+            () => app.messages().includes('signal node state changed from healthy to unhealthy'),
             'unhealthy transition log',
         );
 
         // Recover. The poll says healthy, but the reported health stays damped.
-        fs.writeFileSync(statusPath, 'ready');
+        app.setStatusFile('ready');
         await waitFor(
-            () => messages().includes('signal node state changed from unhealthy to healthy'),
+            () => app.messages().includes('signal node state changed from unhealthy to healthy'),
             'polled healthy transition log',
         );
-        await waitFor(async () => (await httpGet(healthUrl)).status === 503, 'damped unhealthy report');
+        await app.waitForHealthy(503);
 
-        const dampedReport = await httpGet(reportUrl);
-        assert.strictEqual(JSON.parse(dampedReport.body).healthdamped, true, 'expected a healthdamped report');
+        const dampedReport = await app.getReport();
+        assert.strictEqual(dampedReport.healthdamped, true, 'expected a healthdamped report');
         assert.ok(
-            !messages().includes(RECOVERY_MESSAGE),
+            !app.messages().includes(RECOVERY_MESSAGE),
             'the healthy-again message must not be logged while still healthdamped',
         );
 
-        // Once the dampening interval expires, the report is healthy and the
-        // transition must be logged exactly once.
-        await waitFor(async () => (await httpGet(healthUrl)).status === 200, 'healthy report after dampening');
+        await app.waitForHealthy(200);
         await sleep(100);
 
-        const recoveryLogs = messages().filter((message) => message === RECOVERY_MESSAGE);
+        const recoveryLogs = app.messages().filter((message) => message === RECOVERY_MESSAGE);
         assert.strictEqual(recoveryLogs.length, 1, `expected one recovery log line, found ${recoveryLogs.length}`);
-        console.log('PASS: healthdamped recovery is logged when reporting healthy again');
     } finally {
-        child.kill('SIGTERM');
-        fakeSignalNode.close();
-        fs.rmSync(tempDir, { recursive: true, force: true });
+        await app.stop();
     }
-}
-
-main().catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
 });
+
+for (const dampeningReportsDrain of [true, false]) {
+    test(`logs recovery after a soft down inside the grace period (DAMPENING_REPORTS_DRAIN=${dampeningReportsDrain})`, async () => {
+        const app = await startApp(dampeningReportsDrain);
+        try {
+            await app.waitForStarted();
+            await app.waitForHealthy(200);
+
+            // jicofo answers 503 while prosody stays healthy: a soft down. REST
+            // stays healthy during the grace period while the agent reports drain.
+            app.setJicofoHealthy(false);
+            await waitFor(async () => {
+                const report = await app.getReport();
+                return report.status === 'drain' && report.healthy;
+            }, 'drain report during grace period');
+            assert.strictEqual(await app.healthStatus(), 200, 'REST stays healthy during the grace period');
+            assert.ok(
+                !app.messages().includes(RECOVERY_MESSAGE),
+                'the healthy-again message must not be logged while still healthdamped',
+            );
+
+            // Recover inside the grace period. The agent returns to ready, and
+            // leaving healthdamped must be logged exactly once.
+            app.setJicofoHealthy(true);
+            await waitFor(async () => {
+                // Sampling the report is what drives healthReportRightNow.
+                await app.getReport();
+                return app.messages().includes(RECOVERY_MESSAGE);
+            }, 'soft-down recovery log');
+            await sleep(1000);
+
+            const recoveryLogs = app.messages().filter((message) => message === RECOVERY_MESSAGE);
+            assert.strictEqual(recoveryLogs.length, 1, `expected one recovery log line, found ${recoveryLogs.length}`);
+        } finally {
+            await app.stop();
+        }
+    });
+}
