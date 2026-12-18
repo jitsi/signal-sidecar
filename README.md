@@ -170,6 +170,14 @@ This will have HAProxy query the **signal-sidecar** agent every 2s. The server
 will be given a default weight of 256, which will be reduced based on the %
 that's returned by the TCP agent.
 
+HAProxy applies the agent's % to the configured server `weight` with integer
+division, so a low `weight` rounds down to 0 and the server stops taking new
+traffic. With HAProxy's default `weight 1`, anything below 100% gives 0. When
+`WEIGHT_PARTICIPANTS` is **true**, set a high server weight (256, the maximum)
+and use a dynamic `balance` algorithm such as `roundrobin` (the default) or
+`leastconn`. With a static one such as `static-rr`, weight changes have no
+effect.
+
 ## development builds
 
 The current version has been tested with node v16.18.1 and npm v8.19.2
