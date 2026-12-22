@@ -95,12 +95,14 @@ let lastTimeWentUnhealthy: number = new Date().valueOf() - (3600000 + config.Hea
 let firstTimeWentDrained = 0;
 
 // The "state changed ... to healthy" line in pollForHealth refers to the polled
-// health, which can recover while the report is still damped. Log the exit from
-// dampening here, where the report handed to REST and the TCP agent is built.
+// health, which can recover while the report is still damped. The report is
+// damped in the drain grace period of a soft down and in the dampening interval
+// after an unhealthy poll. Log the exit from either here, where the report
+// handed to REST and the TCP agent is built.
 function healthReportRightNow() {
     const report = buildHealthReportRightNow();
     if (wasHealthdamped && report.healthy && !report.healthdamped) {
-        logger.info('health dampening period ended: reporting healthy again');
+        logger.info('health dampening or drain grace ended: reporting healthy again');
     }
     wasHealthdamped = !!report.healthdamped;
     return report;

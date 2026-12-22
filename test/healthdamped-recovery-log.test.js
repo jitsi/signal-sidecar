@@ -1,10 +1,10 @@
 'use strict';
 
 // Regression tests for issue #30: the log must say when the health dampening
-// period ends and the sidecar reports healthy again. Uses only node builtins
-// and exercises the built app against a fake jicofo/prosody service, as
-// described in AGENTS.md. Run `npm run build` first, or use
-// `npm run test:healthdamped`.
+// interval or the drain grace period ends and the sidecar reports healthy
+// again. Uses only node builtins and exercises the built app against a fake
+// jicofo/prosody service, as described in AGENTS.md. Run `npm run build`
+// first, or use `npm run test:healthdamped`.
 
 const assert = require('assert');
 const { test } = require('node:test');
@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const APP = path.join(__dirname, '..', 'dist', 'app.js');
-const RECOVERY_MESSAGE = 'health dampening period ended: reporting healthy again';
+const RECOVERY_MESSAGE = 'health dampening or drain grace ended: reporting healthy again';
 const POLLING_INTERVAL = 1;
 const DAMPENING_INTERVAL = 3;
 const WAIT_TIMEOUT_MS = 20000;
