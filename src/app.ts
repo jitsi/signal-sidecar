@@ -65,6 +65,7 @@ const initHealthReport = healthCollector.initHealthReport();
 let healthReport = initHealthReport;
 
 let pollHealthy = true; // suppress state change log on restart
+let wasHealthdamped = false;
 
 export function calculateWeight(nodeStatus: string, currentParticipants: number): string {
     if (nodeStatus === 'drain' || nodeStatus === 'maint') {
@@ -90,7 +91,21 @@ let firstTimeWentUnhealthy: number = new Date().valueOf() - (3600000 + config.Dr
 let lastTimeWentUnhealthy: number = new Date().valueOf() - (3600000 + config.HealthDampeningInterval * 1000);
 let firstTimeWentDrained = 0;
 
+// The "state changed ... to healthy" line in pollForHealth refers to the polled
+// health, which can recover while the report is still damped. The report is
+// damped in the drain grace period of a soft down and in the dampening interval
+// after an unhealthy poll. Log the exit from either here, where the report
+// handed to REST and the TCP agent is built.
 function healthReportRightNow() {
+    const report = buildHealthReportRightNow();
+    if (wasHealthdamped && report.healthy && !report.healthdamped) {
+        logger.info('health dampening or drain grace ended: reporting healthy again');
+    }
+    wasHealthdamped = !!report.healthdamped;
+    return report;
+}
+
+function buildHealthReportRightNow() {
     const nowHealthReport = <HealthReport>JSON.parse(JSON.stringify(healthReport));
     // an operator's maint must win over any drain the sidecar adds
     const drainStatus = nowHealthReport.status === 'maint' ? 'maint' : 'drain';
