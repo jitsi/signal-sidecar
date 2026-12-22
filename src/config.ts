@@ -37,11 +37,11 @@ const env = envalid.cleanEnv(process.env, {
         default: 5,
     }),
     PARTICIPANT_MAX: envalid.num({
-        desc: 'report node in drain state if participants exceed this value',
+        desc: 'participants for a full node, used by the WEIGHT_PARTICIPANTS weight',
         default: 5000,
     }),
     WEIGHT_PARTICIPANTS: envalid.bool({
-        desc: 'send weight via tcp agent based on % of max partipants',
+        desc: 'send weight via tcp agent based on % of max participants',
         default: false,
     }),
     CENSUS_POLL: envalid.bool({

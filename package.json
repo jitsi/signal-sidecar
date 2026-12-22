@@ -46,7 +46,8 @@
     "lint": "npx eslint . --ext .ts,.tsx --fix",
     "build": "npm run lint && tsc",
     "start": "node dist/app.js",
-    "jwt": "node dist/jwt.js"
+    "jwt": "node dist/jwt.js",
+    "test:weight": "npm run build && node --test test/weight.test.js"
   },
   "author": "Jitsi",
   "license": "Apache-2.0"

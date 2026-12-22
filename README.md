@@ -48,7 +48,7 @@ they can be set in `/etc/jitsi/signal-sidecar/config`
 * `PROSODY_ORIG`: origin for prosody [http://localhost:5280]
 * `STATUS_PATH`: file for ready/drain/maint status [/etc/jitsi/shard-status]
 * `POLLING_INTERVAL`: number of seconds between polls [5]
-* `PARTIPANT_MAX`: report node in drain state with > this # participants [5000]
+* `PARTICIPANT_MAX`: participants for a full node, used by the `WEIGHT_PARTICIPANTS` weight [5000]
 * `WEIGHT_PARTICIPANTS`: send weight via TCP agent based on `PARTICIPANT_MAX` [false]
 * `CENSUS_POLL`: boolean indicating whether to poll census [false]
 * `CENSUS_HOST`: conference host name for census
@@ -154,8 +154,10 @@ complete signal node, point the health checker at the `/signal/health` endpoint.
 
 When `WEIGHT_PARTICIPANTS` is not **true**, `weight` will be `0%` if the status
 is `drain` or `maint`, and `100%` otherwise. When **true**, it will return
-an integer percentage divisible by 5 based on `jicofoParticipants` vs.
-`PARTICIPANT_MAX`, and `0%` if **jicofo** stats are broken. 
+the share of `PARTICIPANT_MAX` still free, based on `jicofoParticipants`,
+rounded to a step of 5%. It never goes below `1%`: a node at 98% of
+`PARTICIPANT_MAX` or more gets `1%`. It returns `0%` if **jicofo** stats are
+broken.
 
 ## HAProxy TCP agent use
 
@@ -169,6 +171,14 @@ backend my_backend
 This will have HAProxy query the **signal-sidecar** agent every 2s. The server
 will be given a default weight of 256, which will be reduced based on the %
 that's returned by the TCP agent.
+
+HAProxy applies the agent's % to the configured server `weight` with integer
+division, so a low `weight` rounds down to 0 and the server stops taking new
+traffic. With HAProxy's default `weight 1`, anything below 100% gives 0. When
+`WEIGHT_PARTICIPANTS` is **true**, set a high server weight (256, the maximum)
+and use a dynamic `balance` algorithm such as `roundrobin` (the default) or
+`leastconn`. With a static one such as `static-rr`, weight changes have no
+effect.
 
 ## development builds
 
