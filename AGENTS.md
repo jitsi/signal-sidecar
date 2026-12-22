@@ -8,13 +8,13 @@ This file gives guidance to coding agents for work in this repository.
 - **Lint** (with autofix): `npm run lint`
 - **Dev mode** (watch and auto-restart): `npm run watch`
 - **Start**: `npm start`. This runs the compiled `dist/app.js`.
-- **Tests**: there is no test suite. `npm test` only prints an error.
+- **Tests**: `node:test` files live in `test/`. `npm run test:healthdamped` builds first, then runs the health dampening regression tests against fake services. `npm test` only prints an error.
 
 TypeScript compiles from `src/` to `dist/` as CommonJS with an ES2020 target. ESLint uses typescript-eslint and Prettier. A Prettier error fails `npm run build`.
 
 ## Verify a change
 
-There are no tests, so check behavior changes against fake services:
+Run `npm run test:healthdamped` for the regression tests. For other behavior changes, check against fake services:
 
 1. Run `npm run build`.
 2. Start small HTTP servers for jicofo (`/about/health` and `/stats`) and prosody (`/http-bind`). Let each test set the status codes. `/stats` must return JSON, for example `{"participants": 0, "conferences": 0}`.
